@@ -42,6 +42,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <microhttpd.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -54,6 +55,7 @@
 #include "datum_conf.h"
 #include "datum_gateway.h"
 #include "datum_jsonrpc.h"
+#include "datum_leaderboard.h"
 #include "datum_utils.h"
 #include "datum_stratum.h"
 #include "datum_sockets.h"
@@ -542,6 +544,10 @@ static struct MHD_Response *datum_api_create_response_authfail_threads() {
 	return datum_api_create_response_authfail(www_threads_top_html, www_threads_top_html_sz);
 }
 
+static struct MHD_Response *datum_api_create_response_authfail_leaderboard() {
+	return datum_api_create_response_authfail(www_leaderboard_top_html, www_leaderboard_top_html_sz);
+}
+
 static enum MHD_Result datum_api_asset(struct MHD_Connection * const connection, const char * const mimetype, const char * const data, const size_t datasz, const char * const etag) {
 	const char * const if_none_match_header = MHD_lookup_connection_value(connection, MHD_HEADER_KIND, "If-None-Match");
 	if (if_none_match_header && 0 == strcmp(if_none_match_header, etag)) {
@@ -759,6 +765,97 @@ enum MHD_Result datum_api_coinbaser(struct MHD_Connection *connection) {
 	response = MHD_create_response_from_buffer(output.len, output.s, MHD_RESPMEM_MUST_FREE);
 	MHD_add_response_header(response, "Content-Type", "text/html");
 	return datum_api_submit_uncached_response(connection, MHD_HTTP_OK, response);
+}
+
+static bool buf_format_age(struct buf * const buf, const uint64_t seconds) {
+	if (seconds < 60) return buf_printf(buf, "%"PRIu64"s ago", seconds);
+	if (seconds < 3600) return buf_printf(buf, "%"PRIu64"m %"PRIu64"s ago", seconds / 60, seconds % 60);
+	if (seconds < 86400) return buf_printf(buf, "%"PRIu64"h %"PRIu64"m ago", seconds / 3600, (seconds % 3600) / 60);
+	return buf_printf(buf, "%"PRIu64"d %"PRIu64"h ago", seconds / 86400, (seconds % 86400) / 3600);
+}
+
+// Table cell with YYYY-MM-DD HH:MM:SS ZONE in the gateway's local time (same clock as
+// its log timestamps), and how long ago as a hover tooltip.
+static bool buf_format_timestamp_cell(struct buf * const buf, const uint64_t tsms, const uint64_t now_tsms) {
+	const time_t t = (time_t)(tsms / 1000);
+	struct tm tm;
+	char out[64];
+	if (!tsms || !localtime_r(&t, &tm) || !strftime(out, sizeof(out), "%Y-%m-%d %H:%M:%S %Z", &tm)) {
+		return buf_strcat(buf, "<TD>N/A</TD>");
+	}
+	buf_strcat(buf, "<TD title=\"");
+	buf_format_age(buf, (now_tsms > tsms) ? (now_tsms - tsms) / 1000 : 0);
+	buf_strcat(buf, "\">");
+	buf_strcat_html_escape(buf, out);
+	return buf_strcat(buf, "</TD>");
+}
+
+enum MHD_Result datum_api_leaderboard(struct MHD_Connection *connection) {
+	struct MHD_Response *response;
+	
+	if (!datum_api_check_admin_password_httponly(connection, datum_api_create_response_authfail_leaderboard)) {
+		return MHD_YES;
+	}
+	
+	T_DATUM_LEADERBOARD_ENTRY entries[DATUM_LEADERBOARD_MAX_ENTRIES];
+	const size_t n = datum_leaderboard_snapshot(entries, DATUM_LEADERBOARD_MAX_ENTRIES);
+	const uint64_t now_tsms = current_time_millis();
+	
+	const size_t max_sz = www_leaderboard_top_html_sz + www_foot_html_sz + (n * (DATUM_LEADERBOARD_WORKER_MAX * 6 + 256)) + 2048;
+	struct buf output = BUF_INIT;
+	buf_reserve(&output, max_sz);
+	
+	buf_append(&output, www_leaderboard_top_html, www_leaderboard_top_html_sz);
+	buf_printf(&output, "<form action='/leaderboard' method='post'><input type='hidden' name='csrf' value='%s' />", datum_config.api_csrf_token);
+	buf_strcat(&output, "<TABLE><TR><TD><U>Rank</U></TD> <TD><U>Worker</U></TD> <TD><U>Share Difficulty</U></TD> <TD><U>Block Height</U></TD> <TD><U>Submitted</U></TD></TR>");
+	
+	if (!n) {
+		buf_strcat(&output, "<TR><TD COLSPAN=\"5\">No accepted shares yet</TD></TR>");
+	}
+	for (size_t i = 0; i < n; ++i) {
+		const T_DATUM_LEADERBOARD_ENTRY * const e = &entries[i];
+		buf_printf(&output, "<TR><TD>%zu</TD><TD>", i + 1);
+		buf_strcat_html_escape(&output, e->worker);
+		buf_strcat(&output, "</TD><TD>");
+		buf_datum_format_difficulty(&output, e->diff);
+		buf_printf(&output, "</TD><TD>%"PRIu64"</TD>", e->block_height);
+		buf_format_timestamp_cell(&output, e->tsms, now_tsms);
+		buf_strcat(&output, "</TR>");
+	}
+	
+	buf_strcat(&output, "</TABLE><p class=\"table-footer\"><button name='reset' value='1' "
+		"onclick=\"return confirm('Reset the leaderboard? All shares on it will be removed.');\">Reset</button></p></form>");
+	buf_append(&output, www_foot_html, www_foot_html_sz);
+	
+	if (output.err) {
+		buf_destroy(&output);
+		return MHD_NO;
+	}
+	
+	response = MHD_create_response_from_buffer(output.len, output.s, MHD_RESPMEM_MUST_FREE);
+	MHD_add_response_header(response, "Content-Type", "text/html");
+	return datum_api_submit_uncached_response(connection, MHD_HTTP_OK, response);
+}
+
+// The page's Reset button posts its form back to /leaderboard
+static enum MHD_Result datum_api_leaderboard_post(struct MHD_Connection * const connection, char * const post, const size_t len) {
+	json_t * const j = json_object();
+	if (!datum_api_formdata_to_json(connection, post, len, j)) {
+		json_decref(j);
+		return datum_api_do_error(connection, MHD_HTTP_INTERNAL_SERVER_ERROR);
+	}
+	if (!datum_api_check_admin_password(connection, j, datum_api_create_response_authfail_leaderboard)) {
+		json_decref(j);
+		return MHD_YES;
+	}
+	if (json_object_get(j, "reset")) {
+		datum_leaderboard_clear();
+	}
+	json_decref(j);
+	
+	struct MHD_Response * const response = datum_api_create_empty_mhd_response();
+	MHD_add_response_header(response, "Location", "/leaderboard");
+	return datum_api_submit_uncached_response(connection, MHD_HTTP_FOUND, response);
 }
 
 static
@@ -1545,6 +1642,7 @@ void *datum_restart_thread(void *ptr) {
 	}
 	MHD_stop_daemon(mhd);
 	
+	datum_leaderboard_save_if_dirty();
 	datum_reexec();
 	abort();  // impossible to get here
 }
@@ -1946,6 +2044,16 @@ enum MHD_Result datum_api_answer(void *cls, struct MHD_Connection *connection, c
 		case 'f': {
 			if (!strcmp(url, "/favicon.ico")) {
 				return datum_api_asset(connection, "image/x-icon", www_assets_icons_favicon_ico, www_assets_icons_favicon_ico_sz, www_assets_icons_favicon_ico_etag);
+			}
+			break;
+		}
+		
+		case 'l': {
+			if (!strcmp(url, "/leaderboard")) {
+				if (int_method == 2 && con_info) {
+					return datum_api_leaderboard_post(connection, con_info->data, con_info->data_size);
+				}
+				return datum_api_leaderboard(connection);
 			}
 			break;
 		}

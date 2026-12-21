@@ -48,6 +48,7 @@
 #include <sys/resource.h>
 
 #include "datum_gateway.h"
+#include "datum_leaderboard.h"
 #include "datum_stratum.h"
 #include "datum_stratum_dupes.h"
 #include "datum_jsonrpc.h"
@@ -1334,6 +1335,10 @@ int client_mining_submit(T_DATUM_CLIENT_DATA *c, uint64_t id, json_t *params_obj
 	
 	// update connection and gateway-local totals
 	stratum_note_share(m, true, job_diff);
+	
+	// best shares leaderboard (returns early, without locking, unless the share places)
+	datum_leaderboard_submit(m->last_auth_username[0] ? m->last_auth_username : "(unauthorized)",
+		datum_share_hash_difficulty(share_hash), job->block_template->height, m->sdata->loop_tsms);
 	
 	// update since-snap totals
 	m->share_count_since_snap++;

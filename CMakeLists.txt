@@ -26,6 +26,8 @@ add_executable(datum_gateway
 	src/datum_conf_tests.c
 	src/datum_gateway.c
 	src/datum_jsonrpc.c
+	src/datum_leaderboard.c
+	src/datum_leaderboard_tests.c
 	src/datum_logger.c
 	src/datum_parent_fetch.c
 	src/datum_parent_fetch_tests.c
@@ -54,6 +56,7 @@ set(WEB_RESOURCES
 	www/home.html
 	www/clients_top.html
 	www/coinbaser_top.html
+	www/leaderboard_top.html
 	www/config.html
 	www/config_errors.html
 	www/config_noauth_top.html

@@ -59,6 +59,7 @@
 #include "datum_sockets.h"
 #include "datum_api.h"
 #include "datum_coinbaser.h"
+#include "datum_leaderboard.h"
 #include "datum_protocol.h"
 
 const char *datum_gateway_config_filename = NULL;
@@ -118,6 +119,7 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
 #endif
 			datum_blocktemplates_tests();
 			datum_coinbaser_tests();
+			datum_leaderboard_tests();
 			datum_parent_fetch_tests();
 			datum_pow_tests();
 			datum_protocol_tests();
@@ -146,6 +148,12 @@ void datum_print_banner(void) {
 
 void handle_sigusr1(int sig) {
 	datum_blocktemplates_notifynew_sighandler();
+}
+
+static volatile sig_atomic_t datum_shutdown_requested = 0;
+
+static void handle_shutdown_signal(int sig) {
+	datum_shutdown_requested = sig;
 }
 
 const char * const *datum_argv;
@@ -215,6 +223,8 @@ int main(const int argc, const char * const * const argv) {
 	last_datum_protocol_connect_tsms = current_time_millis();
 	
 #ifdef ENABLE_API
+	datum_leaderboard_init(datum_config.api_leaderboard_file, datum_gateway_config_filename);
+	
 	if (datum_api_init()) {
 		DLOG_FATAL("Error initializing API interface");
 		usleep(100000);
@@ -255,8 +265,29 @@ int main(const int argc, const char * const * const argv) {
 	// Randomize the reconnect delay from 5 to 20 seconds to prevent hammering the server
 	next_reconnect_attempt_ms = ( 5000 + (rand() % 15001) );
 
+	// Save the leaderboard on a normal stop (SIGTERM from systemd/Docker, or Ctrl-C).
+	// Installed only now, so a stop during startup still exits right away.
+	sa.sa_handler = handle_shutdown_signal;
+	sa.sa_flags = 0;
+	sigemptyset(&sa.sa_mask);
+	sigaction(SIGTERM, &sa, NULL);
+	sigaction(SIGINT, &sa, NULL);
+	
+	unsigned int leaderboard_save_ticks = 0;
+	
 	i=0;
 	while(1) {
+		if (datum_shutdown_requested) {
+			DLOG_INFO("Received signal %d, shutting down", (int)datum_shutdown_requested);
+			datum_leaderboard_save_if_dirty();
+			usleep(250000); // let the logger catch up
+			fflush(stdout);
+			exit(0);
+		}
+		if (++leaderboard_save_ticks >= 60) { // roughly every 30 seconds
+			leaderboard_save_ticks = 0;
+			datum_leaderboard_save_if_dirty();
+		}
 		if (panic_mode) {
 			DLOG_FATAL("*** PANIC TRIGGERED: EXITING IMMEDIATELY ***");
 			printf("PANIC EXIT.\n");
