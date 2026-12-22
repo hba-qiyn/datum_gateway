@@ -48,6 +48,7 @@
 #include <sys/resource.h>
 
 #include "datum_gateway.h"
+#include "datum_share_log.h"
 #include "datum_stratum.h"
 #include "datum_stratum_dupes.h"
 #include "datum_jsonrpc.h"
@@ -1230,6 +1231,7 @@ int client_mining_submit(T_DATUM_CLIENT_DATA *c, uint64_t id, json_t *params_obj
 			username_s = (const char *)"NULL";
 		}
 	}
+	const char * const submitted_username = username_s;
 	
 	if (datum_config.stratum_username_mod) {
 		const char * const tilde = strchr(username_s, '~');
@@ -1334,6 +1336,10 @@ int client_mining_submit(T_DATUM_CLIENT_DATA *c, uint64_t id, json_t *params_obj
 	
 	// update connection and gateway-local totals
 	stratum_note_share(m, true, job_diff);
+	
+	datum_share_log_submit(submitted_username, share_hash, job_diff, job->height, m->sdata->loop_tsms,
+		(job->is_datum_job && job->block_template->abw_enabled) ? DATUM_SHARE_BLOCK_UNKNOWN :
+		was_block ? DATUM_SHARE_BLOCK_YES : DATUM_SHARE_BLOCK_NO);
 	
 	// update since-snap totals
 	m->share_count_since_snap++;

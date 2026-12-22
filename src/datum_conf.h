@@ -159,6 +159,8 @@ typedef struct {
 	bool clog_to_stderr;
 	bool clog_rotate_daily;
 	char clog_file[1024];
+	char share_log_dir[1024];
+	int share_log_keep_days;
 	
 	char datum_pool_host[1024];
 	int datum_pool_port;

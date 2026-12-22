@@ -34,6 +34,7 @@ add_executable(datum_gateway
 	src/datum_protocol.c
 	src/datum_protocol_tests.c
 	src/datum_queue.c
+	src/datum_share_log.c
 	src/datum_sockets.c
 	src/datum_stratum.c
 	src/datum_stratum_dupes.c
@@ -199,6 +200,7 @@ endif()
 
 install(FILES README.md DESTINATION ${CMAKE_INSTALL_DOCDIR})
 install(FILES doc/DATUM_recommended_setup-network_diagram.svg DESTINATION ${CMAKE_INSTALL_DOCDIR}/doc)
+install(FILES doc/share_log.md DESTINATION ${CMAKE_INSTALL_DOCDIR}/doc)
 install(FILES doc/usernames.md DESTINATION ${CMAKE_INSTALL_DOCDIR}/doc)
 
 set(PREGEN_DOC ${CMAKE_SOURCE_DIR}/doc/example_datum_gateway_config.json)

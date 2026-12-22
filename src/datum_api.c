@@ -54,6 +54,7 @@
 #include "datum_conf.h"
 #include "datum_gateway.h"
 #include "datum_jsonrpc.h"
+#include "datum_share_log.h"
 #include "datum_utils.h"
 #include "datum_stratum.h"
 #include "datum_sockets.h"
@@ -1545,6 +1546,7 @@ void *datum_restart_thread(void *ptr) {
 	}
 	MHD_stop_daemon(mhd);
 	
+	datum_share_log_flush();
 	datum_reexec();
 	abort();  // impossible to get here
 }

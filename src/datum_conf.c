@@ -178,6 +178,10 @@ const T_DATUM_CONFIG_ITEM datum_config_options[] = {
 	{ .var_type = DATUM_CONF_INT, 		.category = "logger",	.name = "log_level_file",				.description = "Minimum log level for log file messages (0=All, 1=Debug, 2=Info, 3=Warn, 4=Error, 5=Fatal)",
 		.example_default = true,
 		.required = false, .ptr = &datum_config.clog_level_file, .default_int = 1 },
+	{ .var_type = DATUM_CONF_STRING, 	.category = "logger", 		.name = "share_log_dir",				.description = "Directory to log all accepted shares to, as daily files of JSON lines (disabled if blank)",
+		.required = false, .ptr = datum_config.share_log_dir,		.default_string[0] = "", .max_string_len = sizeof(datum_config.share_log_dir) },
+	{ .var_type = DATUM_CONF_INT, 		.category = "logger",	.name = "share_log_keep_days",			.description = "How many daily share log files to keep (0=All)",
+		.required = false, .ptr = &datum_config.share_log_keep_days, .default_int = 7 },
 	
 	// datum options
 	{ .var_type = DATUM_CONF_STRING, 	.category = "datum", 		.name = "pool_host",					.description = "Remote DATUM server host/ip to use for decentralized pooled mining (set to \"\" to disable pooled mining)",
@@ -731,6 +735,11 @@ int datum_read_config(const char *conffile) {
 	
 	if (datum_config.stratum_v1_share_stale_seconds > 150) {
 		DLOG_FATAL("Stratum server stratum.share_stale_seconds must not exceed 150 (suggest 120)");
+		return 0;
+	}
+	
+	if (datum_config.share_log_keep_days < 0) {
+		DLOG_FATAL("Configuration option logger.share_log_keep_days cannot be negative");
 		return 0;
 	}
 	

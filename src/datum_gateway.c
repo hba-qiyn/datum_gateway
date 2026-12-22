@@ -60,6 +60,7 @@
 #include "datum_api.h"
 #include "datum_coinbaser.h"
 #include "datum_protocol.h"
+#include "datum_share_log.h"
 
 const char *datum_gateway_config_filename = NULL;
 
@@ -121,6 +122,7 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
 			datum_parent_fetch_tests();
 			datum_pow_tests();
 			datum_protocol_tests();
+			datum_share_log_tests();
 			datum_stratum_dupes_tests();
 			datum_stratum_tests();
 			datum_submitblock_tests();
@@ -146,6 +148,12 @@ void datum_print_banner(void) {
 
 void handle_sigusr1(int sig) {
 	datum_blocktemplates_notifynew_sighandler();
+}
+
+static volatile sig_atomic_t datum_shutdown_signal = 0;
+
+static void handle_shutdown_signal(int sig) {
+	datum_shutdown_signal = sig;
 }
 
 const char * const *datum_argv;
@@ -207,6 +215,11 @@ int main(const int argc, const char * const * const argv) {
 	
 	datum_conf_check_warnings();
 	
+	i = datum_share_log_init(datum_config.share_log_dir, datum_config.share_log_keep_days);
+	if (i) {
+		DLOG_ERROR("Could not start the share log; continuing without it: %s", strerror(i));
+	}
+	
 	if (datum_protocol_init()) {
 		DLOG_FATAL("Error initializing the DATUM protocol!");
 		usleep(100000);
@@ -255,8 +268,24 @@ int main(const int argc, const char * const * const argv) {
 	// Randomize the reconnect delay from 5 to 20 seconds to prevent hammering the server
 	next_reconnect_attempt_ms = ( 5000 + (rand() % 15001) );
 
+	if (datum_share_log_enabled()) {
+		// Write out the last shares on a normal stop. A second signal stops immediately.
+		sa.sa_handler = handle_shutdown_signal;
+		sa.sa_flags = SA_RESETHAND;
+		sigemptyset(&sa.sa_mask);
+		sigaction(SIGTERM, &sa, NULL);
+		sigaction(SIGINT, &sa, NULL);
+	}
+	
 	i=0;
 	while(1) {
+		if (datum_shutdown_signal) {
+			DLOG_INFO("Received signal %d, shutting down", (int)datum_shutdown_signal);
+			datum_share_log_flush();
+			usleep(100000); // let the logger catch up
+			fflush(stdout);
+			exit(0);
+		}
 		if (panic_mode) {
 			DLOG_FATAL("*** PANIC TRIGGERED: EXITING IMMEDIATELY ***");
 			printf("PANIC EXIT.\n");

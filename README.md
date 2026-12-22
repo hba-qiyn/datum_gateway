@@ -133,6 +133,8 @@ Run the datum_gateway executable with the -? flag for detailed configuration inf
 There is an [example configuration file included in the doc/ directory](doc/example_datum_gateway_config.json) you may wish to use as a template.
 Note that the API/web admin password is also used for preventing CSRF attacks, so it is crucial you set it to something reasonably secure (or disable the API/web interface entirely).
 
+The Gateway can optionally keep a [log of accepted shares](doc/share_log.md) for other programs to read.
+
 You should review the [documentation on usernames](doc/usernames.md) next.
 Once you have everything running, you can point miners at the Gateway.
 
