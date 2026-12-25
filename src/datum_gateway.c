@@ -60,6 +60,7 @@
 #include "datum_api.h"
 #include "datum_coinbaser.h"
 #include "datum_protocol.h"
+#include "datum_share_logger.h"
 
 const char *datum_gateway_config_filename = NULL;
 
@@ -121,6 +122,7 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
 			datum_parent_fetch_tests();
 			datum_pow_tests();
 			datum_protocol_tests();
+			datum_share_logger_tests();
 			datum_stratum_dupes_tests();
 			datum_stratum_tests();
 			datum_submitblock_tests();
@@ -247,6 +249,8 @@ int main(const int argc, const char * const * const argv) {
 	
 	DLOG_DEBUG("Starting template fetcher thread");
 	datum_thread_create(&pthread_datum_gateway_template, datum_gateway_template_thread, NULL);
+	
+	datum_share_logger_init(datum_config.stratum_v1_share_log_file);
 	
 	// Note: The stratum thread will wait for a template to be available for some time before panicking.
 	DLOG_DEBUG("Starting Stratum v1 server");

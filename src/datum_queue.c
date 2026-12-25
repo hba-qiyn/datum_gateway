@@ -35,7 +35,7 @@
 
 // Generic threaded queue implementation.
 // Used for DATUM Protocol share submissions.
-// TODO: Use for share logger?
+// Used by the share logger.
 
 #include <stdio.h>
 #include <stdarg.h>

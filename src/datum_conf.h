@@ -129,6 +129,8 @@ typedef struct {
 	int stratum_v1_idle_timeout_no_share;
 	int stratum_v1_idle_timeout_max_last_work;
 	
+	char stratum_v1_share_log_file[1024];
+	
 	void *stratum_username_mod;
 	
 	char mining_pool_address[256];

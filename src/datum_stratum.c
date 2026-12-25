@@ -59,6 +59,7 @@
 #include "datum_submitblock.h"
 #include "datum_protocol.h"
 #include "datum_pow.h"
+#include "datum_share_logger.h"
 
 T_DATUM_SOCKET_APP *global_stratum_app = NULL;
 
@@ -1334,6 +1335,7 @@ int client_mining_submit(T_DATUM_CLIENT_DATA *c, uint64_t id, json_t *params_obj
 	
 	// update connection and gateway-local totals
 	stratum_note_share(m, true, job_diff);
+	datum_share_logger_submit(m->last_auth_username, share_hash, job_diff, job->height, m->sdata->loop_tsms);
 	
 	// update since-snap totals
 	m->share_count_since_snap++;
